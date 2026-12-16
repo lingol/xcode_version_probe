@@ -1,0 +1,35 @@
+version: 2.1
+
+jobs:
+  compiler-probe:
+    macos:
+      xcode: "27.3.0"
+    resource_class: m4pro.medium
+    steps:
+      - checkout
+      - run:
+          name: Run exact-build compiler probes and capture evidence
+          no_output_timeout: 12m
+          command: |
+            mkdir -p results probe-results
+            status=0
+            python3 -u probe/run.py > results/compiler-probe.log 2>&1 || status=$?
+            cat results/compiler-probe.log
+            printf '%s\n' "$status" > results/exit-status
+      - store_artifacts:
+          path: results
+          destination: fingerprint-and-log
+      - store_artifacts:
+          path: probe-results
+          destination: probe-output
+      - run:
+          name: Return the probe status after uploading evidence
+          command: exit "$(cat results/exit-status)"
+
+workflows:
+  xcode-27-3-baseline:
+    jobs:
+      - compiler-probe:
+          filters:
+            branches:
+              only: circleci-xcode-27-3
