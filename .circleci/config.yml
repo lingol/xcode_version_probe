@@ -1,0 +1,29 @@
+version: 2.1
+jobs:
+  mmkv-ios:
+    macos:
+      xcode: "27.3.0"
+    resource_class: m4pro.medium
+    steps:
+      - run:
+          name: Run the exact MMKV iOS regression
+          command: |
+            set -o pipefail
+            git init mmkv
+            git -C mmkv fetch --depth=1 https://github.com/Tencent/MMKV.git refs/pull/1718/head
+            git -C mmkv checkout --detach FETCH_HEAD
+            test "$(git -C mmkv rev-parse HEAD)" = f9031eb76ad54ff9eea383c8e2fac1ef3bc191ad
+            xcodebuild -version
+            udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in sorted(d, reverse=True) if "SimRuntime.iOS-" in k for x in d[k] if x["name"].startswith("iPhone")))')
+            mkdir -p evidence
+            cd mmkv
+            xcodebuild -project iOS/MMKVDemo/MMKVDemo.xcodeproj -scheme MMKVDemo -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO -only-testing:MMKVDemoTests/MMKVDemoTests/testObjectGettersHasValue CODE_SIGNING_ALLOWED=NO test 2>&1 | tee ../evidence/xcodebuild.log
+      - store_artifacts:
+          path: evidence
+workflows:
+  audit-mmkv:
+    jobs:
+      - mmkv-ios:
+          filters:
+            branches:
+              only: scratch/mmkv-pr1718-audit
