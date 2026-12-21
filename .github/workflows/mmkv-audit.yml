@@ -1,0 +1,44 @@
+name: MMKV PR audit
+on:
+  push:
+    branches: [scratch/mmkv-pr1718-audit]
+permissions:
+  contents: read
+jobs:
+  apple:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact reviewed revision
+        run: |
+          git init mmkv
+          git -C mmkv fetch --depth=1 https://github.com/Tencent/MMKV.git refs/pull/1718/head
+          git -C mmkv checkout --detach FETCH_HEAD
+          test "$(git -C mmkv rev-parse HEAD)" = f9031eb76ad54ff9eea383c8e2fac1ef3bc191ad
+          xcodebuild -version
+      - name: Run MMKVDemo regression
+        working-directory: mmkv
+        run: |
+          set -o pipefail
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in sorted(d, reverse=True) if "SimRuntime.iOS-" in k for x in d[k] if x["name"].startswith("iPhone")))')
+          xcodebuild -project iOS/MMKVDemo/MMKVDemo.xcodeproj -scheme MMKVDemo -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO -only-testing:MMKVDemoTests/MMKVDemoTests/testObjectGettersHasValue CODE_SIGNING_ALLOWED=NO test
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - name: Build and test Go candidate
+        run: |
+          git init mmkv
+          git -C mmkv fetch --depth=1 https://github.com/Tencent/MMKV.git refs/pull/1716/head
+          git -C mmkv checkout --detach FETCH_HEAD
+          test "$(git -C mmkv rev-parse HEAD)" = 9da9aff83de297813f5ae39c98a2f2580a65d68e
+          cd mmkv/POSIX/golang
+          cmake -S . -B /tmp/mmkv-build -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/mmkv-build -j2
+          mkdir -p lib
+          cp /tmp/mmkv-build/libmmkv.a /tmp/mmkv-build/Core/libcore.a lib/
+          GOEXPERIMENT=cgocheck2 go test -vet=off -count=1 -v ./...
